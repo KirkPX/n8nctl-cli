@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- A service that asks for a wait of more than a minute no longer makes the command sit silent. It stops
+  and says the service is limiting requests.
+- Save and reuse the editor session cookie in the existing credential store for `archive`, `unarchive`, and `run`, with a single locked re-login on HTTP 401 and cleanup on `logout` and `auth --logout`.
+
 ## 0.1.1
 
 - Each release has a ready-built package file, `n8nctl-cli-<version>.tgz`, attached on

@@ -13,26 +13,30 @@
 
 import { randomUUID } from "node:crypto";
 import { ApiClient, type ClientOptions, type RequestMethod } from "./client.js";
-import { LoginError } from "./errors.js";
+import { ApiError, ConfigError, LoginError } from "./errors.js";
 
-type Session = { cookie: string; browserId: string };
+export type EditorSession = { cookie: string; browserId: string };
 
 export type EditorLogin = { email: string; password: string; mfaCode?: string };
+
+export type EditorSessionPersistence = {
+  load(): EditorSession | null;
+  save(session: EditorSession): void;
+  lock<T>(work: () => Promise<T>): Promise<T>;
+};
 
 export class EditorClient extends ApiClient {
   private constructor(
     options: Omit<ClientOptions, "apiKey">,
-    private readonly session: Session
+    private session: EditorSession,
+    private readonly refreshSession?: (failedCookie: string) => Promise<EditorSession>
   ) {
     // The session cookie stands where the key would be, so error text never shows it.
     super({ ...options, apiKey: session.cookie });
   }
 
-  /**
-   * Sign in to the editor and keep the session for this command. n8n ties the cookie
-   * to the `browser-id` header sent at sign-in, so every later call sends the same one.
-   */
-  static async login(options: Omit<ClientOptions, "apiKey">, login: EditorLogin): Promise<EditorClient> {
+  /** Sign in to `/rest/login` and return the session cookie and matching `browser-id`. */
+  static async authenticate(options: Omit<ClientOptions, "apiKey">, login: EditorLogin): Promise<EditorSession> {
     const browserId = `n8nctl-${randomUUID()}`;
     const anon = new AnonymousClient(options);
     const body: Record<string, string> = { emailOrLdapLoginId: login.email, password: login.password };
@@ -60,7 +64,47 @@ export class EditorClient extends ApiClient {
       .map((c) => c.split(";")[0] ?? "")
       .find((c) => c.startsWith("n8n-auth="));
     if (!cookie) throw new LoginError("n8n accepted the sign-in but sent no session cookie.");
-    return new EditorClient(options, { cookie, browserId });
+    return { cookie, browserId };
+  }
+
+  /**
+   * Sign in to the editor and keep the session for this command. n8n ties the cookie
+   * to the `browser-id` header sent at sign-in, so every later call sends the same one.
+   */
+  static async login(options: Omit<ClientOptions, "apiKey">, login: EditorLogin): Promise<EditorClient> {
+    const session = await EditorClient.authenticate(options, login);
+    return new EditorClient(options, session);
+  }
+
+  /**
+   * Reuse a saved editor session when one is available, signing in under a cross-process
+   * lock on cold start and re-authenticating once under that lock if n8n answers 401.
+   */
+  static async open(
+    options: Omit<ClientOptions, "apiKey">,
+    login: EditorLogin,
+    persistence: EditorSessionPersistence
+  ): Promise<EditorClient> {
+    const ensureSession = async (failedCookie?: string): Promise<EditorSession> =>
+      persistence.lock(async () => {
+        const saved = persistence.load();
+        if (saved && (!failedCookie || saved.cookie !== failedCookie)) return saved;
+        const fresh = await EditorClient.authenticate(options, login);
+        try {
+          persistence.save(fresh);
+        } catch (error) {
+          // Nowhere to save it, as on a read-only disk. This command can still use it.
+          if (!(error instanceof ConfigError)) throw error;
+        }
+        return fresh;
+      });
+
+    const initial = persistence.load() ?? (await ensureSession());
+    return new EditorClient(options, initial, (failedCookie) => ensureSession(failedCookie));
+  }
+
+  currentSession(): EditorSession {
+    return { ...this.session };
   }
 
   protected override authHeader(): Record<string, string> {
@@ -74,12 +118,27 @@ export class EditorClient extends ApiClient {
   }
 
   private async editor<T>(method: RequestMethod, path: string, body?: unknown): Promise<T> {
-    const { data } = await this.request<{ data?: T } & T>(`/rest${path}`, {
-      method,
-      ...(body !== undefined ? { body } : {}),
-      timeoutMs: 60_000,
-    });
-    return ((data as { data?: T } | null)?.data ?? data) as T;
+    const send = async () =>
+      this.request<{ data?: T } & T>(`/rest${path}`, {
+        method,
+        ...(body !== undefined ? { body } : {}),
+        timeoutMs: 60_000,
+      });
+
+    let res: Awaited<ReturnType<typeof send>>;
+    try {
+      res = await send();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401 && this.refreshSession) {
+        const next = await this.refreshSession(this.session.cookie);
+        this.session = next;
+        this.apiKey = next.cookie;
+        res = await send();
+      } else {
+        throw error;
+      }
+    }
+    return ((res.data as { data?: T } | null)?.data ?? res.data) as T;
   }
 
   /** The request the editor's "Execute workflow" button sends. */

@@ -1,7 +1,8 @@
 import { ApiClient, type RetryInfo } from "../client.js";
 import { EditorClient, WebhookClient } from "../client-editor.js";
-import { requireBaseUrl, resolveConfig, resolvePassword } from "../config.js";
+import { loadEditorSession, requireBaseUrl, resolveConfig, resolvePassword, saveEditorSession } from "../config.js";
 import { ConfigError } from "../errors.js";
+import { withEditorLock } from "../session-lock.js";
 import { requireApiKey } from "./guardrails.js";
 import { reporter, type Reporter } from "./output.js";
 
@@ -41,9 +42,16 @@ export async function createEditor(opts: ClientOpts & { mfaCode?: string }, comm
     );
   }
   const r = reporter(opts);
-  return await EditorClient.login(
-    { baseUrl: cfg.baseUrl, timeoutMs: cfg.timeoutMs, minIntervalMs: cfg.delayMs, onRetry: (info) => reportRetry(r, info) },
-    { email: cfg.email, password, mfaCode: opts.mfaCode }
+  const email = cfg.email;
+  const baseUrl = cfg.baseUrl;
+  return await EditorClient.open(
+    { baseUrl, timeoutMs: cfg.timeoutMs, minIntervalMs: cfg.delayMs, onRetry: (info) => reportRetry(r, info) },
+    { email, password, mfaCode: opts.mfaCode },
+    {
+      load: () => loadEditorSession(cfg.account, baseUrl, email),
+      save: (session) => saveEditorSession(cfg.account, { ...session, baseUrl, email }),
+      lock: (work) => withEditorLock(work),
+    }
   );
 }
 

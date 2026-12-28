@@ -16,6 +16,12 @@ export type FakeN8n = {
   workflows: Map<string, FakeWorkflow>;
   tags: { id: string; name: string }[];
   executions: Record<string, unknown>[];
+  /** The cookie `/rest/*` currently accepts. Change it to simulate an expired session. */
+  editorCookie: string;
+  /** Cookie `/rest/login` issues next (defaults to `editorCookie`). */
+  nextEditorCookie?: string;
+  /** Optional delay (ms) on `/rest/login` so parallel-command tests truly overlap. */
+  loginDelayMs: number;
   close(): Promise<void>;
 };
 
@@ -51,6 +57,9 @@ export async function startFakeN8n(seed: FakeWorkflow[] = []): Promise<FakeN8n> 
     workflows: new Map(seed.map((w) => [w.id, structuredClone(w)])),
     tags: [] as { id: string; name: string }[],
     executions: [] as Record<string, unknown>[],
+    editorCookie: "session-cookie",
+    nextEditorCookie: undefined as string | undefined,
+    loginDelayMs: 0,
   };
   let nextId = 1;
 
@@ -73,14 +82,16 @@ export async function startFakeN8n(seed: FakeWorkflow[] = []): Promise<FakeN8n> 
 
     if (p.startsWith("/webhook/")) return send(200, { received: body ?? null });
     if (p === "/rest/login" && req.method === "POST") {
+      if (state.loginDelayMs > 0) await new Promise((r) => setTimeout(r, state.loginDelayMs));
       const b = body as Record<string, string>;
       if (b?.emailOrLdapLoginId === FAKE_EMAIL && b?.password === FAKE_PASSWORD) {
-        return send(200, { data: { email: FAKE_EMAIL } }, { "set-cookie": ["n8n-auth=session-cookie; Path=/; HttpOnly"] });
+        const issued = state.nextEditorCookie ?? state.editorCookie;
+        return send(200, { data: { email: FAKE_EMAIL } }, { "set-cookie": [`n8n-auth=${issued}; Path=/; HttpOnly`] });
       }
       return send(401, { code: 401, message: "Wrong username or password. Do you have caps lock on?" });
     }
     if (p.startsWith("/rest/")) {
-      if (!String(req.headers.cookie ?? "").includes("n8n-auth=session-cookie")) return send(401, { message: "Unauthorized" });
+      if (!String(req.headers.cookie ?? "").includes(`n8n-auth=${state.editorCookie}`)) return send(401, { message: "Unauthorized" });
       const m = /^\/rest\/workflows\/([^/]+)\/(archive|unarchive|run)$/.exec(p);
       const wf = m ? state.workflows.get(m[1]!) : undefined;
       if (m && wf) {
@@ -181,6 +192,12 @@ export async function startFakeN8n(seed: FakeWorkflow[] = []): Promise<FakeN8n> 
     set tags(v) { state.tags = v; },
     get executions() { return state.executions; },
     set executions(v) { state.executions = v; },
+    get editorCookie() { return state.editorCookie; },
+    set editorCookie(v) { state.editorCookie = v; },
+    get nextEditorCookie() { return state.nextEditorCookie; },
+    set nextEditorCookie(v) { state.nextEditorCookie = v; },
+    get loginDelayMs() { return state.loginDelayMs; },
+    set loginDelayMs(v) { state.loginDelayMs = v; },
     close: () => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()); }),
   } as FakeN8n;
 }

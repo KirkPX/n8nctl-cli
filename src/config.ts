@@ -58,6 +58,65 @@ export function passwordSlot(account: string): string {
 }
 
 /**
+ * Where the editor session cookie is kept: the same credential store as the API key
+ * and password, never a separate plain file.
+ */
+export function editorSessionSlot(account: string): string {
+  return `${account}#editor-session`;
+}
+
+export type SavedEditorSession = {
+  cookie: string;
+  browserId: string;
+  baseUrl: string;
+  email: string;
+};
+
+function normaliseBaseUrl(url: string): string {
+  return url.replace(/\/+$/, "");
+}
+
+export function loadEditorSession(account: string, baseUrl: string, email: string): SavedEditorSession | null {
+  const raw = getCredentialStore().getApiKey(editorSessionSlot(account));
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<SavedEditorSession>;
+    if (
+      typeof parsed.cookie !== "string" ||
+      !parsed.cookie ||
+      typeof parsed.browserId !== "string" ||
+      !parsed.browserId ||
+      typeof parsed.baseUrl !== "string" ||
+      typeof parsed.email !== "string"
+    ) {
+      return null;
+    }
+    if (normaliseBaseUrl(parsed.baseUrl) !== normaliseBaseUrl(baseUrl) || parsed.email !== email) {
+      return null;
+    }
+    return {
+      cookie: parsed.cookie,
+      browserId: parsed.browserId,
+      baseUrl: normaliseBaseUrl(parsed.baseUrl),
+      email: parsed.email,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveEditorSession(account: string, session: SavedEditorSession): void {
+  getCredentialStore().setApiKey(
+    editorSessionSlot(account),
+    JSON.stringify({ ...session, baseUrl: normaliseBaseUrl(session.baseUrl) })
+  );
+}
+
+export function clearEditorSession(account: string): void {
+  getCredentialStore().deleteApiKey(editorSessionSlot(account));
+}
+
+/**
  * Save the address for this account. The first account to sign in sets the shared
  * address; another account with a different address keeps its own.
  */

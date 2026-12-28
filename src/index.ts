@@ -1,6 +1,9 @@
 #!/usr/bin/env node
+import { createRequire } from "node:module";
 import { Command } from "commander";
 import { parseCount } from "./cli/parse.js";
+
+const { version } = createRequire(import.meta.url)("../package.json") as { version: string };
 
 // Exit cleanly when the reader closes the pipe early (`n8nctl doctor | head -1`).
 // Without this, the next write raises an uncaught EPIPE, and the CLI dies with a
@@ -11,8 +14,6 @@ for (const stream of [process.stdout, process.stderr]) {
     throw err;
   });
 }
-
-const VERSION = "0.1.1";
 
 const program = new Command();
 
@@ -36,7 +37,7 @@ program.configureOutput({
 program
   .name("n8nctl")
   .description("Manage n8n workflows from the terminal: list, back up, compare, upload and run")
-  .version(VERSION)
+  .version(version)
   .option("--json", "emit machine-readable JSON")
   .option("--read-only", "refuse any command that would change remote data")
   .option("--verbose", "emit diagnostic details");

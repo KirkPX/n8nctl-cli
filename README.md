@@ -3,14 +3,24 @@
 [![CI](https://github.com/KirkPX/n8nctl-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/KirkPX/n8nctl-cli/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Manage the workflows on a self-hosted or cloud [n8n](https://n8n.io) from the terminal:
-list them, back them up to files, compare a file with the live workflow, upload changes,
-switch them on and off, and run them.
+Manage n8n workflows from the terminal: list, back up, compare, upload and run.
 
-Runs on macOS, Windows and Linux. Output is readable at a terminal and JSON in a pipe,
-every change can be previewed or blocked, and your key stays in the OS keychain.
+```bash
+n8nctl list --active                         # what is running
+n8nctl backup ./workflows                    # save every workflow to a folder
+n8nctl diff "Weekly report"                  # saved copy against the live one
+n8nctl upload ./workflows --force --dry-run  # preview a change, send nothing
+```
+
+Works with self-hosted or cloud [n8n](https://n8n.io). Runs on macOS, Windows and Linux.
+Output is readable at a terminal and JSON in a pipe, every change can be previewed or
+blocked, and your credentials stay in the OS keychain.
 
 The command is `n8nctl`, because n8n's own package already installs a command called `n8n`.
+
+Unofficial: this tool is not made by or affiliated with n8n.
+
+Automated tests run on macOS, Windows and Linux, but nobody has tried it on a real Windows computer yet.
 
 ## Install
 
@@ -39,6 +49,23 @@ npm run setup
 On Windows, install Node and Git with `winget install OpenJS.NodeJS.LTS Git.Git`, then use
 a **new** PowerShell window, because an open window keeps the old PATH. You need no compiler.
 
+### Use it from another project
+
+Each release on GitHub has a ready-built package file. A project that runs n8nctl from its
+scripts can depend on that file, so everyone who installs the project gets the same n8nctl:
+
+```json
+{
+  "dependencies": {
+    "n8nctl-cli": "https://github.com/KirkPX/n8nctl-cli/releases/download/v0.1.1/n8nctl-cli-0.1.1.tgz"
+  }
+}
+```
+
+The file holds the built CLI, so it installs with no build step and no install scripts (npm
+or pnpm). The command is then `node_modules/.bin/n8nctl`. To move to a new version, change the
+version in both places of the address and install again.
+
 ## Sign in
 
 n8n offers two ways in, and n8nctl offers both.
@@ -60,14 +87,15 @@ n8nctl login --email                     # asks for the email and password
 n8nctl login --email --mfa-code 123456   # if your n8n sign-in uses a two-step code
 ```
 
-If your n8n signs in only through SSO (SAML or OIDC), these three commands are not
-available; every other command works with the API key.
+The editor session cookie is saved in the same credential store and reused across commands,
+re-signing in automatically if it expires. If your n8n signs in only through SSO (SAML or
+OIDC), these three commands are not available; every other command works with the API key.
 
 Sign-in checks the key or password with n8n before it saves anything. Running `n8nctl`
 with no arguments signs you in if you never have, and shows help otherwise.
 
 ```bash
-n8nctl logout           # removes the saved key and any saved password
+n8nctl logout           # removes the saved key, password and editor session
 ```
 
 For CI and agents, where no keychain exists, set the values in the environment:
@@ -92,7 +120,7 @@ Highest wins:
 1. Command flags (for example `--base-url`, `--account`)
 2. Environment variables (`N8NCTL_BASE_URL`, `N8NCTL_API_KEY`, `N8NCTL_ACCOUNT`, `N8NCTL_EMAIL`,
    `N8NCTL_PASSWORD`, `N8NCTL_WORKFLOWS_DIR`)
-3. The settings file, and the keychain for the key and password
+3. The settings file, and the keychain for the key, password and editor session
 4. Built-in defaults (there is no default n8n address)
 
 ```bash
@@ -197,28 +225,19 @@ npm run doctor           # the same check, when the command itself is not found
 - **`n8nctl on PATH: shadowed`**: another program of the same name comes first on your PATH.
 - **"running scripts is disabled on this system"** (PowerShell): the execution policy blocks npm's `.ps1` launcher. Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
-## Use it from another project
-
-Each release on GitHub has a ready-built package file. A project that runs n8nctl from its
-scripts can depend on that file, so everyone who installs the project gets the same n8nctl:
-
-```json
-{
-  "dependencies": {
-    "n8nctl-cli": "https://github.com/KirkPX/n8nctl-cli/releases/download/v0.1.1/n8nctl-cli-0.1.1.tgz"
-  }
-}
-```
-
-The file holds the built CLI, so it installs with no build step and no install scripts (npm
-or pnpm). The command is then `node_modules/.bin/n8nctl`. To move to a new version, change the
-version in both places of the address and install again.
-
 ## Uninstall
 
 ```bash
-n8nctl logout            # removes the saved key and password; run this first
+n8nctl logout            # removes the saved key, password and editor session; run this first
 npm uninstall -g n8nctl-cli
 ```
 
 The settings file stays. `n8nctl config path` shows where it is, before you uninstall.
+
+## Develop
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE). To report a security problem, see [SECURITY.md](SECURITY.md).
