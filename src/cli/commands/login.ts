@@ -10,7 +10,7 @@ import pc from "picocolors";
 import { getCredentialStore, storeLabel, type StoreKind } from "../../auth.js";
 import { ApiClient } from "../../client.js";
 import { EditorClient } from "../../client-editor.js";
-import { passwordSlot, resolveConfig, resolvePassword, saveBaseUrl, saveEmail } from "../../config.js";
+import { clearEditorSession, passwordSlot, resolveConfig, resolvePassword, saveBaseUrl, saveEditorSession, saveEmail } from "../../config.js";
 import { ApiError, LoginError, NetworkError, TimeoutError, UsageError } from "../../errors.js";
 import { runBrowserLogin } from "../../login/server.js";
 import { promptLine, promptSecret } from "../../login/prompt.js";
@@ -67,6 +67,7 @@ export async function logoutCommand(opts: LoginOpts = {}): Promise<void> {
   const store = getCredentialStore();
   store.deleteApiKey(account);
   store.deleteApiKey(passwordSlot(account));
+  clearEditorSession(account);
   reporter(opts).result(
     { cleared: true, account },
     pc.green(`Signed out (${account}). The API key and any saved n8n password are removed.`)
@@ -166,14 +167,16 @@ async function emailLogin(opts: LoginOpts): Promise<void> {
   const password = await promptSecret("n8n password: ");
   if (!password) throw new LoginError("No password entered.");
 
+  let editor: EditorClient;
   try {
-    await EditorClient.login({ baseUrl, maxRetries: 1 }, { email, password, mfaCode: opts.mfaCode });
+    editor = await EditorClient.login({ baseUrl, maxRetries: 1 }, { email, password, mfaCode: opts.mfaCode });
   } catch (error) {
     if (error instanceof LoginError) throw error;
     throw explain(error, baseUrl);
   }
   const store = getCredentialStore();
   const credentialStore = store.setApiKey(passwordSlot(cfg.account), password) ?? store.kind;
+  saveEditorSession(cfg.account, { ...editor.currentSession(), baseUrl, email });
   saveBaseUrl(cfg.account, baseUrl);
   saveEmail(cfg.account, email);
   r.result(

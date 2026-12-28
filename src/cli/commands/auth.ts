@@ -3,7 +3,7 @@
 
 import pc from "picocolors";
 import { getCredentialStore, getCredentialStoreInfo, storeLabel } from "../../auth.js";
-import { passwordSlot, resolveConfig, resolvePassword, saveBaseUrl } from "../../config.js";
+import { clearEditorSession, passwordSlot, resolveConfig, resolvePassword, saveBaseUrl } from "../../config.js";
 import { redact, UsageError } from "../../errors.js";
 import { reporter } from "../output.js";
 
@@ -63,6 +63,7 @@ function authLogout(opts: AuthOpts): void {
   const { account } = resolveConfig({ account: opts.account });
   getCredentialStore().deleteApiKey(account);
   getCredentialStore().deleteApiKey(passwordSlot(account));
+  clearEditorSession(account);
   reporter(opts).result(
     { cleared: true, account },
     `Cleared the API key and any saved n8n password for account "${account}".`
