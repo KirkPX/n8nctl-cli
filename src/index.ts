@@ -139,7 +139,7 @@ program
   .option("--status", "Show current auth status (default)")
   .option("--login", "Store an API key")
   .option("--logout", "Clear the stored API key and any saved n8n password")
-  .option("--api-key <key>", "API key to store")
+  .option("--api-key <key>", "API key to store; - reads it from standard input")
   .option("--account <name>", "Saved sign-in to use (default: default)")
   .option("--base-url <url>", "n8n address to save with the key")
   .action(async (opts) => {
